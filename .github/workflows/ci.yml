@@ -44,7 +44,7 @@ jobs:
       - name: Frontend (tipos y build)
         run: |
           pnpm --filter mkshell-desktop check
-          pnpm --filter mkshell-desktop build
+          pnpm --filter mkshell-desktop build:web
       - run: cargo fmt --all -- --check
       # --keep-going: lista los avisos de todos los crates que compilan, no solo del primero.
       - run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
@@ -79,7 +79,7 @@ jobs:
       - name: Frontend (tests y build)
         run: |
           pnpm --filter mkshell-desktop test
-          pnpm --filter mkshell-desktop build
+          pnpm --filter mkshell-desktop build:web
 
       - run: cargo test --workspace --no-fail-fast
 

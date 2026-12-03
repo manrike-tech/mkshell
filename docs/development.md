@@ -21,10 +21,12 @@ pnpm test                            # vitest
 pnpm build                           # tauri build (instaladores)
 ```
 
-`pnpm dev` y `pnpm build` se lanzan **desde la raíz**: ahí invocan `tauri dev` /
-`tauri build`. En `apps/desktop` los mismos nombres solo arrancan/compilan Vite.
-La interfaz funciona únicamente dentro de la ventana de MKShell; abierta en un
-navegador (`http://localhost:1420`) no hay puente IPC y muestra un diagnóstico
+`pnpm dev` y `pnpm build` hacen lo mismo en la raíz y en `apps/desktop`
+(`tauri dev` / `tauri build`). `pnpm dev:web` y `pnpm build:web` (solo en
+`apps/desktop`) arrancan o compilan únicamente Vite; Tauri los usa como
+`beforeDevCommand` / `beforeBuildCommand`. La interfaz funciona solo dentro de
+la ventana de MKShell: abierta en un navegador (`http://localhost:1420`, también
+el navegador integrado de VS Code) no hay puente IPC y muestra un diagnóstico
 con la URL y el contenedor.
 
 | Ejecutable | Qué carga | Requisito |
@@ -76,7 +78,7 @@ DISPLAY=:99 MKSHELL_HOME=/tmp/mk WEBKIT_DISABLE_DMABUF_RENDERER=1 \
 ```
 
 Para que una build de depuración sirva `dist/` en lugar de Vite:
-`cargo build -p mkshell-desktop --features custom-protocol` (tras `pnpm --filter mkshell-desktop build`).
+`cargo build -p mkshell-desktop --features custom-protocol` (tras `pnpm --filter mkshell-desktop build:web`).
 
 ### Prueba de humo en Windows (`.github/workflows/smoke.yml`)
 

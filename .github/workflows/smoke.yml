@@ -94,7 +94,7 @@ jobs:
           cargo build -p mkshell-desktop
           Remove-Item Env:TAURI_CONFIG
           New-Item -ItemType Directory -Force smoke | Out-Null
-          $vite = Start-Process -FilePath pnpm.cmd -ArgumentList '--filter', 'mkshell-desktop', 'dev' -PassThru `
+          $vite = Start-Process -FilePath pnpm.cmd -ArgumentList '--filter', 'mkshell-desktop', 'dev:web' -PassThru `
             -RedirectStandardOutput smoke\vite-stdout.log -RedirectStandardError smoke\vite-stderr.log
           $ok = $false
           for ($i = 0; $i -lt 60 -and -not $ok; $i++) {

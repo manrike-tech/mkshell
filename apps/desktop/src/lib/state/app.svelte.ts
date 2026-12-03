@@ -40,8 +40,9 @@ function missingBridge(): string | null {
     `__TAURI_INTERNALS__: ${typeof w.__TAURI_INTERNALS__}`,
     `User-Agent: ${navigator.userAgent}`,
     '',
-    'Si estás en un navegador: la interfaz solo funciona dentro de la ventana de MKShell',
-    '(`pnpm dev` desde la raíz del repositorio la abre automáticamente).',
+    'La interfaz solo funciona dentro de la ventana de MKShell. Ciérrala aquí y ejecuta',
+    '`pnpm dev` (en la raíz o en apps/desktop): compila el núcleo y abre la ventana.',
+    '`pnpm dev:web` solo sirve la interfaz en http://localhost:1420, sin backend.',
   ].join('\n');
 }
 
