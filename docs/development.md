@@ -107,8 +107,21 @@ xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- pnpm test:e2e   # sin
 ```
 
 En Windows hace falta un `msedgedriver.exe` de la misma versión que el runtime
-de WebView2, en el `PATH` o indicado con `E2E_NATIVE_DRIVER`. Las capturas y el
-registro del driver quedan en `e2e-out/`. Las pruebas comparten ventana y van en
+de WebView2, en el `PATH` o indicado con `E2E_NATIVE_DRIVER`. Además, desde el
+runtime 133 WebView2 ignora los argumentos de `msedgedriver`
+([WebView2Feedback#5415](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5415)):
+hay que abrir el puerto con una directiva, desde un PowerShell de administrador.
+Bórrala al terminar, porque deja un puerto de depuración abierto en cada
+arranque de MKShell:
+
+```powershell
+$policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+if (-not (Test-Path $policy)) { New-Item -Path $policy -Force }
+Set-ItemProperty -Path $policy -Name 'mkshell.exe' -Value '--remote-debugging-port=0'
+Remove-ItemProperty -Path $policy -Name 'mkshell.exe'   # al terminar
+```
+
+Las capturas y el registro del driver quedan en `e2e-out/`. Las pruebas comparten ventana y van en
 orden: si una falla, mira primero la primera que falló.
 
 Reparto: `e2e.yml` prueba el comportamiento; `smoke.yml` se mantiene porque es

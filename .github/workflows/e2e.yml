@@ -63,6 +63,18 @@ jobs:
           & "$dir\msedgedriver.exe" --version
           "E2E_NATIVE_DRIVER=$dir\msedgedriver.exe" >> $env:GITHUB_ENV
 
+      # Desde el runtime 133, WebView2 ignora los argumentos que msedgedriver pasa
+      # por variable de entorno (MicrosoftEdge/WebView2Feedback#5415) y la sesión
+      # falla con «DevToolsActivePort file doesn't exist». La directiva sí se
+      # aplica; solo afecta a mkshell.exe en este runner desechable.
+      - name: Puerto de depuración de WebView2 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $policy -Force | Out-Null
+          Set-ItemProperty -Path $policy -Name 'mkshell.exe' -Value '--remote-debugging-port=0'
+
       - name: Compilar la app (frontend embebido)
         run: pnpm --filter mkshell-desktop tauri build --debug --no-bundle
 
