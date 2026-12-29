@@ -7,7 +7,7 @@
 # MKShell la carga con `-NoExit -Command ". <ruta>"` tras el perfil del usuario.
 # Compatible con PowerShell 5.1: no usa el escape `e.
 #
-# Estado: no verificada todavía en Windows (pendiente de la CI de Windows).
+# Verificada en la CI de Windows con PowerShell 7 y 5.1.
 
 if (-not $global:__MKSH_LOADED) {
     $global:__MKSH_LOADED = $true
