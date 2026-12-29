@@ -42,6 +42,8 @@ describe('MVP de terminal', { timeout: 300_000 }, () => {
   });
 
   afterEach(async (t) => {
+    // El estado de la interfaz en el registro: en CI es lo más rápido de consultar.
+    if (t.passed === false) console.log(`«${t.name}» falló con:\n${JSON.stringify(await app?.state().catch(String), null, 1)}`);
     if (driver) await screenshot(driver, t.name.replace(/[^\p{L}\p{N}]+/gu, '-')).catch(() => {});
   });
 
