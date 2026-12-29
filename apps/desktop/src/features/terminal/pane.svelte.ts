@@ -124,6 +124,8 @@ export class PaneController {
   private rawBuffer: Uint8Array[] = [];
   private rawBytes = 0;
   private blocksRequested = false;
+  /** En TTY por agotar la espera, no por decisión del usuario ni falta de integración. */
+  private ttyByTimeout = false;
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private ackPending = 0;
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -153,7 +155,9 @@ export class PaneController {
       this.enterTty();
     } else {
       this.fallbackTimer = setTimeout(() => {
-        if (this.mode === 'pending') this.enterTty();
+        if (this.mode !== 'pending') return;
+        this.enterTty();
+        this.ttyByTimeout = true;
       }, this.host_.ttyFallbackMs);
     }
     await api.attachPane(this.id, channel);
@@ -217,7 +221,7 @@ export class PaneController {
     switch (e.type) {
       case 'promptStart':
         if (this.mode === 'pending') this.enterBlocks();
-        else if (this.mode === 'tty' && this.blocksRequested) this.enterBlocks();
+        else if (this.mode === 'tty' && (this.blocksRequested || this.ttyByTimeout)) this.enterBlocks();
         this.depth = e.depth;
         break;
       case 'ready':
@@ -311,10 +315,13 @@ export class PaneController {
     this.rawBuffer = [];
     this.rawBytes = 0;
     if (this.mode === 'tty') {
-      disposeTerm(this.tty);
+      // Shell lento: lo que escribió al arrancar pasa al bloque de inicio.
+      if (this.ttyByTimeout) this.startupBlock().handle = this.tty;
+      else disposeTerm(this.tty);
       this.tty = null;
       this.ttyKey++;
     }
+    this.ttyByTimeout = false;
     this.mode = 'blocks';
     this.blocksRequested = false;
     const s = this.blocks.find((b) => b.startup && b.status === 'running');
@@ -343,6 +350,7 @@ export class PaneController {
 
   /** Alterna manualmente entre modo bloques y TTY clásico. */
   toggleTty() {
+    this.ttyByTimeout = false;
     if (this.mode === 'tty') {
       if (this.info.integrated || this.blocks.length > 0) {
         disposeTerm(this.tty);
@@ -568,7 +576,7 @@ export class PaneController {
    * por el usuario: no interrumpe a quien escribe en el buscador o renombra.
    */
   autoFocus() {
-    if (!typingInField()) this.focus();
+    if (this.isFocused() && !typingInField()) this.focus();
   }
 
   paste(text: string) {

@@ -52,6 +52,10 @@
   });
 
   function onFocusIn() {
+    if (!focused) app.markFocused(paneId);
+  }
+
+  function onMouseDown() {
     if (!focused) app.setFocus(paneId);
   }
 
@@ -78,7 +82,7 @@
     class="pane"
     class:focused
     onfocusin={onFocusIn}
-    onmousedown={onFocusIn}
+    onmousedown={onMouseDown}
     aria-label="Panel {pane.info.profileName}"
   >
     <header>

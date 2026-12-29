@@ -11,4 +11,8 @@
 - Pruebas e2e de la app real con `tauri-driver` en Linux y Windows.
 - Corregido: el buscador perdía el foco al terminar un comando o cambiar las
   sesiones, y no lo recibía a partir de la segunda vez que se abría.
+- Corregido: la interfaz podía congelarse al dividir un panel si el shell nuevo
+  tardaba en arrancar (dos paneles se quitaban el foco sin fin).
+- Corregido: un shell que tardaba más de 3 s en arrancar (Windows PowerShell en
+  frío) se quedaba en modo TTY; ahora pasa a bloques al llegar su primer prompt.
 - `mksh-probe` para validar la integración sin UI (fase 1 en Windows).

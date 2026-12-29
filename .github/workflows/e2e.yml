@@ -79,9 +79,11 @@ jobs:
         run: pnpm --filter mkshell-desktop tauri build --debug --no-bundle
 
       - name: Pruebas (Linux)
+        timeout-minutes: 8
         if: runner.os == 'Linux'
         run: xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- pnpm test:e2e
       - name: Pruebas (Windows)
+        timeout-minutes: 8
         if: runner.os == 'Windows'
         run: pnpm test:e2e
 

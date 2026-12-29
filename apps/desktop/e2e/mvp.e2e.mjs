@@ -2,6 +2,8 @@
 // Comparten una ventana y se ejecutan en orden; cada una usa comandos propios.
 
 import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { Key } from 'selenium-webdriver';
 import { isWindows, openApp, screenshot, startTauriDriver } from './driver.mjs';
@@ -42,6 +44,13 @@ describe('MVP de terminal', { timeout: 300_000 }, () => {
   afterEach(async (t) => {
     if (driver) await screenshot(driver, t.name.replace(/[^\p{L}\p{N}]+/gu, '-')).catch(() => {});
   });
+
+  async function restart() {
+    await driver.quit();
+    driver = await openApp();
+    app = new MkShell(driver);
+    await app.ready(90_000);
+  }
 
   async function openSearch() {
     await app.chord('f');
@@ -162,11 +171,19 @@ describe('MVP de terminal', { timeout: 300_000 }, () => {
 
   it('conserva el historial al reiniciar la app', async () => {
     await app.run('echo antes-de-reiniciar');
-    await driver.quit();
-    driver = await openApp();
-    app = new MkShell(driver);
-    await app.ready(90_000);
+    await restart();
     await app.type(Key.ARROW_UP);
     await app.until('el historial guardado', async () => (await app.pane()).text === 'echo antes-de-reiniciar');
+  });
+
+  // Windows PowerShell puede tardar varios segundos en su primer arranque.
+  it('activa los bloques aunque el shell arranque tarde', async () => {
+    appendFileSync(join(tauri.home, 'config/config.toml'), '\n[terminal]\ntty_fallback_ms = 200\n');
+    await restart();
+    if (!isWindows) {
+      const startup = (await app.pane()).blocks.find((b) => b.command === 'Inicio del shell');
+      assert.match(startup?.output ?? '', /bienvenida/, 'conserva lo que escribió el shell al arrancar');
+    }
+    assert.equal((await app.run('echo arranque-lento')).output.trim(), 'arranque-lento');
   });
 });

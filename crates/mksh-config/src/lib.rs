@@ -356,7 +356,7 @@ pub const TEMPLATE: &str = r#"# Configuración de MKShell. Descomenta y ajusta l
 
 # [terminal]
 # scrollback = 10000
-# tty_fallback_ms = 3000       # sin marcas de integración → modo TTY clásico
+# tty_fallback_ms = 3000       # TTY clásico hasta que llegue la integración
 # max_blocks = 500
 # copy_on_select = false
 

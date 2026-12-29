@@ -42,9 +42,14 @@ export async function startTauriDriver() {
 
   const args = ['--port', String(PORT)];
   if (process.env.E2E_NATIVE_DRIVER) args.push('--native-driver', process.env.E2E_NATIVE_DRIVER);
-  const env = { ...process.env, MKSHELL_HOME: mkdtempSync(join(tmpdir(), 'mkshell-e2e-')) };
+  const home = mkdtempSync(join(tmpdir(), 'mkshell-e2e-'));
+  const env = { ...process.env, MKSHELL_HOME: home };
   if (!isWindows) {
     env.SHELL = '/bin/bash';
+    // Dotfiles propios: los del usuario no influyen y el arranque es lento,
+    // como el de PowerShell (con un shell instantáneo se escapan errores de foco).
+    env.HOME = home;
+    writeFileSync(join(home, '.bashrc'), 'echo bienvenida; sleep 0.5\n');
     env.WEBKIT_DISABLE_DMABUF_RENDERER ??= '1';
   }
   const proc = spawn(process.env.TAURI_DRIVER ?? 'tauri-driver', args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -57,7 +62,7 @@ export async function startTauriDriver() {
 
   for (let i = 0; i < 60; i++) {
     if (failure) throw failure;
-    if (await portOpen(PORT)) return { stop: () => proc.kill() };
+    if (await portOpen(PORT)) return { home, stop: () => proc.kill() };
     await sleep(250);
   }
   proc.kill();

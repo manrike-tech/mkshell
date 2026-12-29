@@ -101,7 +101,8 @@ jobs:
           $failed = 0
           foreach ($shell in @('pwsh', 'windows-powershell', 'cmd')) {
             Write-Host "::group::mksh-probe $shell"
-            cargo run -q -p mksh-probe -- --shell $shell --dump
+            # Windows PowerShell en frío ha tardado de 2 a más de 10 s en este runner.
+            cargo run -q -p mksh-probe -- --shell $shell --dump --timeout 60
             if ($LASTEXITCODE -ne 0) { $failed++ }
             Write-Host "::endgroup::"
           }
