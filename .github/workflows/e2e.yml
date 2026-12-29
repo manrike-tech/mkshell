@@ -1,0 +1,95 @@
+name: E2E (desktop)
+
+# Maneja la app real con tauri-driver (WebDriver) en WebKitGTK y WebView2.
+# Sube una captura por prueba y el registro del driver como artefacto.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_DRIVER_VERSION: 2.2.0
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias de sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev \
+            webkit2gtk-driver xvfb dbus-x11
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: cargo install tauri-driver --version ${{ env.TAURI_DRIVER_VERSION }} --locked
+
+      # msedgedriver debe coincidir con el runtime de WebView2, que no siempre
+      # tiene la misma versión que el Edge (y el driver) del runner.
+      - name: msedgedriver de la versión de WebView2 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $version = (Get-ItemProperty $key).pv
+          "WebView2 $version"
+          $dir = "$env:RUNNER_TEMP\msedgedriver"
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$dir.zip"
+          Expand-Archive "$dir.zip" $dir
+          & "$dir\msedgedriver.exe" --version
+          "E2E_NATIVE_DRIVER=$dir\msedgedriver.exe" >> $env:GITHUB_ENV
+
+      # Desde el runtime 133, WebView2 ignora los argumentos que msedgedriver pasa
+      # por variable de entorno (MicrosoftEdge/WebView2Feedback#5415) y la sesión
+      # falla con «DevToolsActivePort file doesn't exist». La directiva sí se
+      # aplica; solo afecta a mkshell.exe en este runner desechable.
+      - name: Puerto de depuración de WebView2 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $policy -Force | Out-Null
+          Set-ItemProperty -Path $policy -Name 'mkshell.exe' -Value '--remote-debugging-port=0'
+
+      - name: Compilar la app (frontend embebido)
+        run: pnpm --filter mkshell-desktop tauri build --debug --no-bundle
+
+      - name: Pruebas (Linux)
+        timeout-minutes: 8
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- pnpm test:e2e
+      - name: Pruebas (Windows)
+        timeout-minutes: 8
+        if: runner.os == 'Windows'
+        run: pnpm test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-${{ matrix.os }}
+          path: e2e-out/
+          if-no-files-found: warn
