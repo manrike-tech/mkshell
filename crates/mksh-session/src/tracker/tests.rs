@@ -345,3 +345,82 @@ fn cmd_via_conpty_line_break_as_cursor_move() {
     let st_ = started(&ev);
     assert_eq!(output_text(&out, st_[0].0), "file\r\n");
 }
+
+/// Redibujado tal como lo envía ConPTY en Windows Server 2025.
+const REPAINT: &str = "\x1b[HPS C:\\> echo previo\x1b[K\x1b[m\r\nprevio\x1b[K\r\n\x1b[K\x1b[3;1H";
+
+fn conpty_running(command: &str) -> (Tracker, BlockId) {
+    let mut t = Tracker::new();
+    t.conpty = true;
+    t.expect_command(command.into(), Origin::User);
+    let out = t.feed(format!("{}PS> {}{command}\r\n{}", a("1"), b(), c("1")).as_bytes());
+    let block = started(&events(&out))[0].0;
+    (t, block)
+}
+
+#[test]
+fn conpty_repaint_after_resize_is_hidden() {
+    let (mut t, block) = conpty_running("x");
+    let input = format!("uno\r\n\x1b[?25l\x1b[8;28;100t{REPAINT}\x1b[?25hdos\r\n");
+
+    t.expect_repaint();
+    let out = t.feed(input.as_bytes());
+    let text = output_text(&out, block);
+    assert!(
+        text.contains("uno") && text.contains("dos") && !text.contains("previo"),
+        "{text:?}"
+    );
+    assert_eq!(concat(&out), input.as_bytes(), "no se pierden bytes");
+
+    // Repartido en trozos tras el inicio, también se oculta entero.
+    t.expect_repaint();
+    let (head, tail) = REPAINT.split_at(12);
+    let mut out = t.feed(head.as_bytes());
+    out.extend(t.feed(tail.as_bytes()));
+    out.extend(t.feed(b"tres"));
+    assert_eq!(output_text(&out, block), "tres");
+}
+
+#[test]
+fn conpty_repaint_after_alt_screen_is_hidden() {
+    let (mut t, block) = conpty_running("vim");
+    let out = t.feed(format!("\x1b[?1049hPANTALLA\x1b[?1049l{REPAINT}fin").as_bytes());
+    let text = output_text(&out, block);
+    assert!(
+        text.ends_with("fin") && !text.contains("previo"),
+        "{text:?}"
+    );
+}
+
+#[test]
+fn programs_that_move_the_cursor_are_not_taken_for_repaints() {
+    // Sin nada que provoque un redibujado, la salida se respeta.
+    let (mut t, block) = conpty_running("x");
+    let out = t.feed(REPAINT.as_bytes());
+    assert_eq!(output_text(&out, block), REPAINT);
+
+    // Un programa que borra la pantalla justo después de un cambio de tamaño.
+    t.expect_repaint();
+    let out = t.feed(b"\x1b[H\x1b[2Jlimpio");
+    assert!(output_text(&out, block).contains("limpio"));
+
+    // Fuera de ConPTY no hay redibujados.
+    t.conpty = false;
+    t.repaint_until = None;
+    t.expect_repaint();
+    let out = t.feed(REPAINT.as_bytes());
+    assert_eq!(output_text(&out, block), REPAINT);
+}
+
+#[test]
+fn conpty_repaint_does_not_start_a_cmd_block() {
+    let mut t = Tracker::new();
+    t.conpty = true;
+    t.feed(format!("\x1b]133;A;mkc=0{BEL}C:\\>{}", b()).as_bytes());
+    t.expect_command("dir".into(), Origin::User);
+    t.expect_repaint();
+    let ev = events(&t.feed(REPAINT.as_bytes()));
+    assert!(started(&ev).is_empty());
+    let ev = events(&t.feed(b"dir\r\n"));
+    assert_eq!(started(&ev)[0].2.as_deref(), Some("dir"));
+}

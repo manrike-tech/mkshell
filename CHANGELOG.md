@@ -15,4 +15,6 @@
   tardaba en arrancar (dos paneles se quitaban el foco sin fin).
 - Corregido: un shell que tardaba más de 3 s en arrancar (Windows PowerShell en
   frío) se quedaba en modo TTY; ahora pasa a bloques al llegar su primer prompt.
+- Corregido en Windows: al salir de una aplicación a pantalla completa o cambiar
+  el tamaño del panel, la pantalla anterior se colaba en la salida del bloque.
 - `mksh-probe` para validar la integración sin UI (fase 1 en Windows).
