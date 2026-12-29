@@ -90,6 +90,30 @@ Command Input y comprueba el bloque) y sube capturas. WebView2 ignora
 así que el puerto CDP se añade con `additionalBrowserArgs` en una configuración
 fusionada (`TAURI_CONFIG` / `--config`) solo para la prueba.
 
+### Pruebas e2e (`apps/desktop/e2e`, `.github/workflows/e2e.yml`)
+
+Manejan la app real por WebDriver con `tauri-driver`, en WebKitGTK y en
+WebView2. Usan un `MKSHELL_HOME` temporal, así que no tocan tu configuración ni
+tu historial. Cubren bloques y códigos de salida, historial (también tras
+reiniciar), entrada interactiva, Ctrl+C, pantalla completa, paneles, sesiones y
+búsqueda.
+
+```bash
+sudo apt install webkit2gtk-driver xvfb dbus-x11  # Linux
+cargo install tauri-driver --locked
+pnpm --filter mkshell-desktop tauri build --debug --no-bundle
+pnpm test:e2e                                     # abre una ventana
+xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- pnpm test:e2e   # sin escritorio
+```
+
+En Windows hace falta un `msedgedriver.exe` de la misma versión que el runtime
+de WebView2, en el `PATH` o indicado con `E2E_NATIVE_DRIVER`. Las capturas y el
+registro del driver quedan en `e2e-out/`. Las pruebas comparten ventana y van en
+orden: si una falla, mira primero la primera que falló.
+
+Reparto: `e2e.yml` prueba el comportamiento; `smoke.yml` se mantiene porque es
+la única que arranca el modo dev (Vite + binario debug) en Windows.
+
 ## Añadir un comando IPC
 
 1. Función `#[tauri::command]` en `apps/desktop/src-tauri/src/ipc/mod.rs`.

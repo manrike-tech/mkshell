@@ -140,7 +140,9 @@ class AppStore implements PaneHost {
       const ids = paneIds(session.layout);
       const remembered = this.focusBySession.get(session.id);
       const target = this.focusedPane !== null && ids.includes(this.focusedPane) ? this.focusedPane : remembered;
-      this.setFocus(target !== undefined && ids.includes(target) ? target : ids[0]);
+      const next = target !== undefined && ids.includes(target) ? target : ids[0];
+      if (next === this.focusedPane) queueMicrotask(() => this.controllers.get(next)?.autoFocus());
+      else this.setFocus(next);
     } else {
       this.focusedPane = null;
     }

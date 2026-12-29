@@ -8,4 +8,7 @@
 - App Tauri 2 + Svelte 5: Command Input, bloques, TTY automático, splits,
   pestañas de sesión, búsqueda, exportación, atajos configurables.
 - Historial en SQLite; `config.toml` y `state.toml`.
+- Pruebas e2e de la app real con `tauri-driver` en Linux y Windows.
+- Corregido: el buscador perdía el foco al terminar un comando o cambiar las
+  sesiones, y no lo recibía a partir de la segunda vez que se abría.
 - `mksh-probe` para validar la integración sin UI (fase 1 en Windows).

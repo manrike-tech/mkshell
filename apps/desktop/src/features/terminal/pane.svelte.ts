@@ -29,6 +29,11 @@ export interface PaneHost {
 
 let startupSeq = 0;
 
+/** El foco está en un campo de la interfaz (los terminales y el Command Input no usan `<input>`). */
+function typingInField(): boolean {
+  return document.activeElement instanceof HTMLInputElement;
+}
+
 export class BlockModel {
   readonly id: number;
   readonly command: string | null;
@@ -221,7 +226,7 @@ export class PaneController {
         this.cwd = e.cwd ?? this.cwd;
         this.host = e.depth > 0 ? e.host : null;
         this.updateRunning();
-        if (this.host_.isFocused(this.id) && !this.alt) queueMicrotask(() => this.focus());
+        if (this.host_.isFocused(this.id) && !this.alt) queueMicrotask(() => this.autoFocus());
         break;
       case 'blockStarted': {
         const b = new BlockModel({
@@ -263,7 +268,7 @@ export class PaneController {
           disposeTerm(this.altTerm);
           this.altTerm = null;
           this.ttyKey++;
-          if (this.host_.isFocused(this.id)) queueMicrotask(() => this.focus());
+          if (this.host_.isFocused(this.id)) queueMicrotask(() => this.autoFocus());
         }
         break;
       case 'shellEntered': {
@@ -380,7 +385,7 @@ export class PaneController {
     if (!h) return;
     openTerm(h, el, true);
     this.measureRow(el);
-    if (this.host_.isFocused(this.id)) h.term.focus();
+    if (this.host_.isFocused(this.id) && !typingInField()) h.term.focus();
   }
 
   // ───────────────────────── bloques ─────────────────────────
@@ -424,7 +429,7 @@ export class PaneController {
     if (!b.handle) return;
     openTerm(b.handle, el, false);
     this.measureRow(el);
-    if (b.status === 'running' && this.host_.isFocused(this.id) && !this.alt) b.handle.term.focus();
+    if (b.status === 'running' && this.host_.isFocused(this.id) && !this.alt && !typingInField()) b.handle.term.focus();
   }
 
   private measureRow(el: HTMLElement) {
@@ -556,6 +561,14 @@ export class PaneController {
     const active = this.running ? this.activeBlock() : null;
     if (active?.handle?.opened) return active.handle.term.focus();
     this.input?.focus();
+  }
+
+  /**
+   * Foco provocado por el núcleo (fin de un comando, cambio de sesiones…), no
+   * por el usuario: no interrumpe a quien escribe en el buscador o renombra.
+   */
+  autoFocus() {
+    if (!typingInField()) this.focus();
   }
 
   paste(text: string) {

@@ -55,6 +55,11 @@
     if (!focused) app.setFocus(paneId);
   }
 
+  // `autofocus` solo actúa la primera vez en cada documento.
+  function focusOnMount(el: HTMLInputElement) {
+    el.focus();
+  }
+
   function shortCwd(cwd: string | null): string {
     if (!cwd) return '';
     return cwd.length > 48 ? `…${cwd.slice(-46)}` : cwd;
@@ -107,9 +112,8 @@
 
     {#if pane.searchOpen}
       <div class="search">
-        <!-- svelte-ignore a11y_autofocus -->
         <input
-          autofocus
+          use:focusOnMount
           placeholder="Buscar en comandos y salida…"
           bind:value={pane.query}
           onkeydown={(e) => {
