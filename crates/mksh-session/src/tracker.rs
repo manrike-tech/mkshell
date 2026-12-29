@@ -13,12 +13,22 @@
 //! desconocido mientras un comando está en ejecución (p. ej. `ssh`), se apila
 //! un frame nuevo; un `D` con el `aid` de un frame inferior desapila los que
 //! estén encima (el shell remoto terminó, aunque la conexión se cortara).
+//!
+//! # Redibujados de ConPTY
+//!
+//! ConPTY vuelve a enviar la pantalla entera al cambiar de tamaño y al salir de
+//! la pantalla alternativa: `CSI H`, todas las filas y `CSI fila;col H`. Eso ya
+//! se mostró y no es salida del comando en curso, así que se emite como región
+//! oculta. Solo se busca justo después de lo que lo provoca, para no confundirlo
+//! con un programa que use las mismas secuencias.
 
 use mksh_core::{BlockId, Origin, PaneEvent, Region};
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const ECHO_CAP: usize = 8 * 1024;
+/// Margen para que llegue un redibujado de ConPTY tras lo que lo provoca.
+const REPAINT_WINDOW: Duration = Duration::from_secs(1);
 
 /// Fragmento contiguo de salida con su contexto.
 #[derive(Debug, Clone, PartialEq)]
@@ -124,6 +134,12 @@ enum Hit {
     /// Cursor a la columna 1 de otra fila (`CSI fila;1 H`, `CSI E`). ConPTY
     /// redibuja así algunos saltos de línea en lugar de enviar `\n`.
     LineStart,
+    /// `CSI H` sin parámetros: así empieza un redibujado de ConPTY.
+    Home,
+    /// Cualquier otro posicionamiento absoluto: así termina.
+    Position,
+    /// Borrado de pantalla: lo pide un programa, no aparece en un redibujado.
+    Erase,
 }
 
 /// Recolector de secuencias relevantes para `vte`.
@@ -154,6 +170,14 @@ impl vte::Perform for Collector {
                 .unwrap_or(1);
             if matches!(action, 'H' | 'f') && col <= 1 || action == 'E' {
                 self.hits.push(Hit::LineStart);
+            }
+            match action {
+                'H' if params.iter().all(|p| p == [0]) && params.len() <= 1 => {
+                    self.hits.push(Hit::Home);
+                }
+                'H' => self.hits.push(Hit::Position),
+                'J' => self.hits.push(Hit::Erase),
+                _ => {}
             }
             return;
         }
@@ -267,6 +291,12 @@ pub struct Tracker {
     stash_cwd: Option<(Option<String>, String)>,
     /// OSC terminado en ESC cuyo `\` final puede llegar en el siguiente trozo.
     carry_st: Option<Marker>,
+    /// El PTY es ConPTY (redibuja la pantalla por su cuenta).
+    conpty: bool,
+    /// Hasta cuándo puede llegar un redibujado.
+    repaint_until: Option<Instant>,
+    /// Dentro de un redibujado: todo se emite oculto.
+    repainting: bool,
 }
 
 impl Default for Tracker {
@@ -287,6 +317,9 @@ impl Tracker {
             infer_c: false,
             stash_cwd: None,
             carry_st: None,
+            conpty: cfg!(windows),
+            repaint_until: None,
+            repainting: false,
         }
     }
 
@@ -328,6 +361,17 @@ impl Tracker {
         }
     }
 
+    /// Avisa de que ConPTY puede redibujar la pantalla (cambio de tamaño).
+    pub fn expect_repaint(&mut self) {
+        if self.conpty {
+            self.repaint_until = Some(Instant::now() + REPAINT_WINDOW);
+        }
+    }
+
+    fn repaint_expected(&self) -> bool {
+        self.repaint_until.is_some_and(|t| Instant::now() < t)
+    }
+
     fn top(&self) -> &Frame {
         self.frames.last().expect("siempre hay un frame")
     }
@@ -349,6 +393,9 @@ impl Tracker {
     fn emit(&mut self, data: &[u8], out: &mut Vec<TrackerOutput>) {
         if data.is_empty() {
             return;
+        }
+        if self.repainting {
+            return self.emit_hidden(data, out);
         }
         let (region, block) = self.current_region();
         if region == Region::Echo {
@@ -453,10 +500,31 @@ impl Tracker {
                         self.emit(&data[seg..=i], &mut out);
                         seg = i + 1;
                         self.alt = false;
+                        self.expect_repaint();
                         out.push(TrackerOutput::Event(PaneEvent::AltScreen { on: false }));
                     }
                     Hit::AltScreen(_) => {}
                     Hit::LineStart => line_start = true,
+                    Hit::Home if !self.repainting && self.repaint_expected() => {
+                        let start = last_esc.filter(|e| *e >= seg).unwrap_or(seg);
+                        self.emit(&data[seg..start], &mut out);
+                        seg = start;
+                        self.repainting = true;
+                    }
+                    Hit::Home | Hit::Position if self.repainting => {
+                        self.emit(&data[seg..=i], &mut out);
+                        seg = i + 1;
+                        self.repainting = false;
+                        // Ese movimiento de cursor tampoco es un salto de línea del eco.
+                        line_start = false;
+                    }
+                    Hit::Erase if self.repainting => {
+                        let start = last_esc.filter(|e| *e >= seg).unwrap_or(seg);
+                        self.emit(&data[seg..start], &mut out);
+                        seg = start;
+                        self.repainting = false;
+                    }
+                    Hit::Home | Hit::Position | Hit::Erase => {}
                     Hit::BracketedPaste(on) => {
                         self.bracketed_paste = on;
                         let top = self.top_mut();
@@ -474,6 +542,7 @@ impl Tracker {
             // Shell sin marca C (CMD): la salida empieza tras el salto de línea
             // del eco, que ConPTY puede enviar como `\n` o como movimiento de cursor.
             if self.infer_c
+                && !self.repainting
                 && (b == b'\n' || line_start)
                 && self.top().state == FrameState::Input
                 && pending_st.is_none()
@@ -502,6 +571,8 @@ impl Tracker {
     }
 
     fn apply(&mut self, marker: Marker, out: &mut Vec<TrackerOutput>) {
+        // Una marca solo la escribe el shell: el redibujado ya acabó.
+        self.repainting = false;
         match marker {
             Marker::PromptStart { aid, no_c } => self.on_prompt_start(aid, no_c, out),
             Marker::CommandStart => {

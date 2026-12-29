@@ -322,6 +322,7 @@ impl PaneRuntime {
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
+        self.tracker.lock().expect_repaint();
         self.pty.resize(cols, rows)
     }
 

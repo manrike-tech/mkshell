@@ -52,7 +52,16 @@
   });
 
   function onFocusIn() {
+    if (!focused) app.markFocused(paneId);
+  }
+
+  function onMouseDown() {
     if (!focused) app.setFocus(paneId);
+  }
+
+  // `autofocus` solo actúa la primera vez en cada documento.
+  function focusOnMount(el: HTMLInputElement) {
+    el.focus();
   }
 
   function shortCwd(cwd: string | null): string {
@@ -73,7 +82,7 @@
     class="pane"
     class:focused
     onfocusin={onFocusIn}
-    onmousedown={onFocusIn}
+    onmousedown={onMouseDown}
     aria-label="Panel {pane.info.profileName}"
   >
     <header>
@@ -107,9 +116,8 @@
 
     {#if pane.searchOpen}
       <div class="search">
-        <!-- svelte-ignore a11y_autofocus -->
         <input
-          autofocus
+          use:focusOnMount
           placeholder="Buscar en comandos y salida…"
           bind:value={pane.query}
           onkeydown={(e) => {

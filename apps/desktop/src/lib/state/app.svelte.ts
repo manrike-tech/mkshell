@@ -140,7 +140,9 @@ class AppStore implements PaneHost {
       const ids = paneIds(session.layout);
       const remembered = this.focusBySession.get(session.id);
       const target = this.focusedPane !== null && ids.includes(this.focusedPane) ? this.focusedPane : remembered;
-      this.setFocus(target !== undefined && ids.includes(target) ? target : ids[0]);
+      const next = target !== undefined && ids.includes(target) ? target : ids[0];
+      if (next === this.focusedPane) queueMicrotask(() => this.controllers.get(next)?.autoFocus());
+      else this.setFocus(next);
     } else {
       this.focusedPane = null;
     }
@@ -154,11 +156,25 @@ class AppStore implements PaneHost {
     return this.currentSession()?.layout ?? null;
   }
 
+  /** Hace activo un panel y le da el teclado. */
   setFocus(pane: number | null) {
+    this.markFocused(pane);
+    if (pane === null) return;
+    // Si entretanto se activó otro panel, este ya no debe quitarle el teclado.
+    queueMicrotask(() => {
+      if (this.focusedPane === pane) this.controllers.get(pane)?.focus();
+    });
+  }
+
+  /**
+   * Registra el panel activo sin mover el foco del DOM. Es lo que usa `focusin`:
+   * si volviera a pedir el foco, dos paneles podrían quitárselo sin fin y
+   * congelar la interfaz.
+   */
+  markFocused(pane: number | null) {
     this.focusedPane = pane;
     const s = this.currentSession();
     if (s && pane !== null) this.focusBySession.set(s.id, pane);
-    if (pane !== null) queueMicrotask(() => this.controllers.get(pane)?.focus());
   }
 
   activate(sessionId: number) {

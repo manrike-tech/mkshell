@@ -29,6 +29,11 @@ export interface PaneHost {
 
 let startupSeq = 0;
 
+/** El foco está en un campo de la interfaz (los terminales y el Command Input no usan `<input>`). */
+function typingInField(): boolean {
+  return document.activeElement instanceof HTMLInputElement;
+}
+
 export class BlockModel {
   readonly id: number;
   readonly command: string | null;
@@ -119,6 +124,8 @@ export class PaneController {
   private rawBuffer: Uint8Array[] = [];
   private rawBytes = 0;
   private blocksRequested = false;
+  /** En TTY por agotar la espera, no por decisión del usuario ni falta de integración. */
+  private ttyByTimeout = false;
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private ackPending = 0;
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -148,7 +155,9 @@ export class PaneController {
       this.enterTty();
     } else {
       this.fallbackTimer = setTimeout(() => {
-        if (this.mode === 'pending') this.enterTty();
+        if (this.mode !== 'pending') return;
+        this.enterTty();
+        this.ttyByTimeout = true;
       }, this.host_.ttyFallbackMs);
     }
     await api.attachPane(this.id, channel);
@@ -212,7 +221,7 @@ export class PaneController {
     switch (e.type) {
       case 'promptStart':
         if (this.mode === 'pending') this.enterBlocks();
-        else if (this.mode === 'tty' && this.blocksRequested) this.enterBlocks();
+        else if (this.mode === 'tty' && (this.blocksRequested || this.ttyByTimeout)) this.enterBlocks();
         this.depth = e.depth;
         break;
       case 'ready':
@@ -221,7 +230,7 @@ export class PaneController {
         this.cwd = e.cwd ?? this.cwd;
         this.host = e.depth > 0 ? e.host : null;
         this.updateRunning();
-        if (this.host_.isFocused(this.id) && !this.alt) queueMicrotask(() => this.focus());
+        if (this.host_.isFocused(this.id) && !this.alt) queueMicrotask(() => this.autoFocus());
         break;
       case 'blockStarted': {
         const b = new BlockModel({
@@ -263,7 +272,7 @@ export class PaneController {
           disposeTerm(this.altTerm);
           this.altTerm = null;
           this.ttyKey++;
-          if (this.host_.isFocused(this.id)) queueMicrotask(() => this.focus());
+          if (this.host_.isFocused(this.id)) queueMicrotask(() => this.autoFocus());
         }
         break;
       case 'shellEntered': {
@@ -306,10 +315,13 @@ export class PaneController {
     this.rawBuffer = [];
     this.rawBytes = 0;
     if (this.mode === 'tty') {
-      disposeTerm(this.tty);
+      // Shell lento: lo que escribió al arrancar pasa al bloque de inicio.
+      if (this.ttyByTimeout) this.startupBlock().handle = this.tty;
+      else disposeTerm(this.tty);
       this.tty = null;
       this.ttyKey++;
     }
+    this.ttyByTimeout = false;
     this.mode = 'blocks';
     this.blocksRequested = false;
     const s = this.blocks.find((b) => b.startup && b.status === 'running');
@@ -338,6 +350,7 @@ export class PaneController {
 
   /** Alterna manualmente entre modo bloques y TTY clásico. */
   toggleTty() {
+    this.ttyByTimeout = false;
     if (this.mode === 'tty') {
       if (this.info.integrated || this.blocks.length > 0) {
         disposeTerm(this.tty);
@@ -380,7 +393,7 @@ export class PaneController {
     if (!h) return;
     openTerm(h, el, true);
     this.measureRow(el);
-    if (this.host_.isFocused(this.id)) h.term.focus();
+    if (this.host_.isFocused(this.id) && !typingInField()) h.term.focus();
   }
 
   // ───────────────────────── bloques ─────────────────────────
@@ -424,7 +437,7 @@ export class PaneController {
     if (!b.handle) return;
     openTerm(b.handle, el, false);
     this.measureRow(el);
-    if (b.status === 'running' && this.host_.isFocused(this.id) && !this.alt) b.handle.term.focus();
+    if (b.status === 'running' && this.host_.isFocused(this.id) && !this.alt && !typingInField()) b.handle.term.focus();
   }
 
   private measureRow(el: HTMLElement) {
@@ -556,6 +569,14 @@ export class PaneController {
     const active = this.running ? this.activeBlock() : null;
     if (active?.handle?.opened) return active.handle.term.focus();
     this.input?.focus();
+  }
+
+  /**
+   * Foco provocado por el núcleo (fin de un comando, cambio de sesiones…), no
+   * por el usuario: no interrumpe a quien escribe en el buscador o renombra.
+   */
+  autoFocus() {
+    if (this.isFocused() && !typingInField()) this.focus();
   }
 
   paste(text: string) {
